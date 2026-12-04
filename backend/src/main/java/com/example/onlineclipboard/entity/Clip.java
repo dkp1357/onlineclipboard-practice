@@ -27,7 +27,6 @@ public class Clip {
     @Column(nullable = false, length = 4)
     private ClipKind kind;
 
-    // TODO: why?
     @JdbcTypeCode(SqlTypes.LONGVARCHAR)
     @Column(name = "text_content", columnDefinition = "text")
     private String textContent;
@@ -70,8 +69,8 @@ public class Clip {
     }
 
     public Clip(UUID id, String code, ClipKind kind, String textContent, String fileName,
-                String contentType, long sizeBytes, String passwordHash, boolean burnAfterRead,
-                String ownerTokenHash) {
+            String contentType, long sizeBytes, String passwordHash, boolean burnAfterRead,
+            String ownerTokenHash) {
         this.id = id;
         this.code = code;
         this.kind = kind;

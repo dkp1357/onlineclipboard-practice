@@ -5,7 +5,7 @@ import org.springframework.http.HttpStatus;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-public class ApiException extends RuntimeException{
+public class ApiException extends RuntimeException {
     private final HttpStatus status;
     private final String title;
     private final Map<String, Object> properties = new LinkedHashMap<>();
@@ -36,7 +36,6 @@ public class ApiException extends RuntimeException{
     public static ApiException tooManyRequests(long retryAfterSeconds) {
         return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "Too Many Requests",
                 "Rate limit exceeded")
-                // TODO: is it x-retry-after ?
                 .withHeader("Retry-After", Long.toString(Math.max(1, retryAfterSeconds)));
     }
 
