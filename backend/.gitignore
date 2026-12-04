@@ -33,5 +33,4 @@ build/
 .vscode/
 
 # env
-.env.prod
-.env.local
+.env

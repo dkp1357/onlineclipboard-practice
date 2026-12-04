@@ -2,6 +2,19 @@ spring:
   application:
     name: onlineclipboard
 
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:postgres}:${DB_PORT:5432}/${DB_NAME:ocdb}}
+    username: ${DB_USER:myuser}
+    password: ${DB_PASSWORD:secret}
+
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL:false}
+      # url: ${REDIS_URL}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -46,7 +59,7 @@ app:
     default-ttl-minutes: ${CLIP_DEFAULT_TTL_MINUTES:10}
   s3:
     # Empty in production -> AWS default endpoint. Local dev uses MiniStack.
-    endpoint: ${S3_ENDPOINT:http://localhost:4566}
+    endpoint: ${S3_ENDPOINT:http://ministack:4566}
     region: ${S3_REGION:us-east-1}
     bucket: ${S3_BUCKET:clips}
     access-key: ${S3_ACCESS_KEY:}
@@ -71,4 +84,5 @@ app:
 
 logging:
   level:
-    root: ERROR
+    root: WARN
+    com.example.onlineclipboard: INFO

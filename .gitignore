@@ -24,3 +24,6 @@ $RECYCLE.BIN/
 .idea/
 *.swp
 *.swo
+
+# env
+.env
