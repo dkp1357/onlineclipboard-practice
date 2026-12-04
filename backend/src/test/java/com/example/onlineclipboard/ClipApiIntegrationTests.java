@@ -39,22 +39,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
-
-
 import tools.jackson.databind.ObjectMapper;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-                "app.rate-limit.create-capacity=1000",
-                "app.rate-limit.create-refill-per-minute=1000",
-                "app.rate-limit.lookup-capacity=1000",
-                "app.rate-limit.lookup-refill-per-minute=1000",
-                "app.rate-limit.failed-capacity=1000",
-                "app.rate-limit.failed-refill-per-minute=1000",
-                "app.rate-limit.global-create-capacity=1000",
-                "app.rate-limit.global-create-refill-per-minute=1000",
-                "app.rate-limit.active-clips-per-ip=1000"
-        })
+// local testing
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "app.rate-limit.create-capacity=1000",
+        "app.rate-limit.create-refill-per-minute=1000",
+        "app.rate-limit.lookup-capacity=1000",
+        "app.rate-limit.lookup-refill-per-minute=1000",
+        "app.rate-limit.failed-capacity=1000",
+        "app.rate-limit.failed-refill-per-minute=1000",
+        "app.rate-limit.global-create-capacity=1000",
+        "app.rate-limit.global-create-refill-per-minute=1000",
+        "app.rate-limit.active-clips-per-ip=1000"
+})
 @AutoConfigureTestRestTemplate
 @Import(TestcontainersConfiguration.class)
 class ClipApiIntegrationTests {
@@ -152,7 +150,7 @@ class ClipApiIntegrationTests {
     }
 
     private HttpStatus createTextStatus(String text, int ttlMinutes, String password,
-                                        boolean burnAfterRead) {
+            boolean burnAfterRead) {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("text", text);
         body.add("ttl_minutes", Integer.toString(ttlMinutes));
@@ -205,8 +203,7 @@ class ClipApiIntegrationTests {
             int status = result.get(30, TimeUnit.SECONDS);
             if (status == 200) {
                 successes++;
-            }
-            else {
+            } else {
                 assertThat(status).isIn(404, 429);
             }
         }
@@ -235,11 +232,11 @@ class ClipApiIntegrationTests {
         }
 
         Integer duplicates = this.jdbc.queryForObject("""
-				select count(*) from (
-				  select code from clips where status = 'ACTIVE'
-				  group by code having count(*) > 1
-				) dup
-				""", Integer.class);
+                select count(*) from (
+                  select code from clips where status = 'ACTIVE'
+                  group by code having count(*) > 1
+                ) dup
+                """, Integer.class);
         assertThat(duplicates).isZero();
     }
 
@@ -256,13 +253,12 @@ class ClipApiIntegrationTests {
                 start.await();
                 try {
                     this.jdbc.update("""
-							insert into clips (id, code, kind, text_content, size_bytes,
-							                   owner_token_hash, status, created_at, expires_at)
-							values (?, ?, 'TEXT', 'x', 1, ?, 'ACTIVE', now(), now() + interval '5 minutes')
-							""", id, code, "0".repeat(64));
+                            insert into clips (id, code, kind, text_content, size_bytes,
+                                               owner_token_hash, status, created_at, expires_at)
+                            values (?, ?, 'TEXT', 'x', 1, ?, 'ACTIVE', now(), now() + interval '5 minutes')
+                            """, id, code, "0".repeat(64));
                     return true;
-                }
-                catch (RuntimeException ex) {
+                } catch (RuntimeException ex) {
                     return false;
                 }
             }));
@@ -313,15 +309,14 @@ class ClipApiIntegrationTests {
     }
 
     private Dto.ClipCreatedResponse createText(String text, int ttlMinutes, String password,
-                                               boolean burnAfterRead) {
-        ResponseEntity<Dto.ClipCreatedResponse> response =
-                createTextRaw(text, ttlMinutes, password, burnAfterRead);
+            boolean burnAfterRead) {
+        ResponseEntity<Dto.ClipCreatedResponse> response = createTextRaw(text, ttlMinutes, password, burnAfterRead);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         return response.getBody();
     }
 
     private ResponseEntity<Dto.ClipCreatedResponse> createTextRaw(String text, int ttlMinutes,
-                                                                  String password, boolean burnAfterRead) {
+            String password, boolean burnAfterRead) {
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("text", text);
         body.add("ttl_minutes", Integer.toString(ttlMinutes));
