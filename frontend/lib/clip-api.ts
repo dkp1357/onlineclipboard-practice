@@ -1,3 +1,5 @@
+const API_BASE = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
+
 export type ClipKind = "TEXT" | "FILE";
 
 export interface ClipCreated {
@@ -81,9 +83,10 @@ async function toApiError(response: Response): Promise<ApiError> {
 }
 
 async function request(input: string, init?: RequestInit): Promise<Response> {
+	const url = input.startsWith("http") ? input : `${API_BASE}${input}`;
 	let response: Response;
 	try {
-		response = await fetch(input, { ...init, cache: "no-store" });
+		response = await fetch(url, { ...init, cache: "no-store" });
 	} catch {
 		throw new ApiError(0, "Could not reach the server. Is the API running?");
 	}
