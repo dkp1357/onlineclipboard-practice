@@ -185,6 +185,10 @@ curl -i https://<cloudfront-domain>/api/clips/0000/meta   # expects 404 from the
   registers a new revision from the updated definition with the new image and
   deploys it.
 - **App code**: just push to `main`; CI/CD handles the rest.
+- **EC2 bootstrap / launch template changes**: Terraform updates the launch
+  template version, but an already-running instance does not pick up new
+  `user_data` until it is replaced. Terminate the instance (ASG recreates it)
+  or run `aws autoscaling start-instance-refresh --auto-scaling-group-name onlineclipboard-ecs-asg --region ap-south-1`.
 - **Frontend env**: `NEXT_PUBLIC_API_URL` is intentionally empty because the
   browser calls `/api` on the same CloudFront origin. Don't set it for AWS.
 

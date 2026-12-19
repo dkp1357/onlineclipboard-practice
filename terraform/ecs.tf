@@ -44,19 +44,17 @@ resource "aws_launch_template" "ecs" {
     http_tokens = "required" # IMDSv2 only (security best practice)
   }
 
+  # IMPORTANT: do not run `systemctl restart ecs` here. ecs.service is ordered
+  # After=cloud-final.service (the unit that runs this script), so restarting
+  # it from here deadlocks cloud-init and the ECS agent never starts.
+  # Writing ecs.config is enough: the ECS agent starts automatically once
+  # cloud-final finishes and reads the cluster name from this file.
   user_data = base64encode(join("\n", [
     "#!/bin/bash",
     "# Register this instance with the ECS cluster.",
     "echo \"ECS_CLUSTER=${aws_ecs_cluster.main.name}\" >> /etc/ecs/ecs.config",
-    "",
-    "# Install the SSM agent if it is missing so Session Manager works (no SSH port is open).",
-    "if ! systemctl is-active --quiet amazon-ssm-agent; then",
-    "  dnf install -y amazon-ssm-agent",
-    "  systemctl enable --now amazon-ssm-agent",
-    "fi",
-    "",
-    "# Make sure the ECS agent picks up the cluster name even if it started early.",
-    "systemctl restart ecs",
+    "# The AMI ships with the SSM agent; make sure it is enabled for Session Manager.",
+    "systemctl enable --now amazon-ssm-agent || true",
   ]))
 
   tag_specifications {
