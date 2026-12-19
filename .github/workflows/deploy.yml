@@ -119,7 +119,7 @@ jobs:
           docker build -t "$IMAGE_URI" backend
           echo "IMAGE_URI=${IMAGE_URI}" >> "$GITHUB_ENV"
 
-      - name: Trivy vulnerability scan (fails before push on HIGH or CRITICAL)
+      - name: Trivy vulnerability scan (fails before push on CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ env.IMAGE_URI }}
