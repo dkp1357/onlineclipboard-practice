@@ -10,7 +10,9 @@
 # SSM Session Manager: aws ssm start-session --target <instance-id>
 #
 # Each security group is created with `egress = []` so AWS does not add the
-# default allow-all-outbound rule; only the rules written below exist.
+# default allow-all-outbound rule; only the rules written below exist. The
+# `ignore_changes = [egress]` lifecycle rule keeps Terraform from revoking
+# those separate egress rules on later applies.
 # ---------------------------------------------------------------------------
 
 # ---- Application Load Balancer ---------------------------------------------
@@ -23,7 +25,14 @@ resource "aws_security_group" "alb" {
 
   tags = { Name = "${local.name}-alb-sg" }
 
-  lifecycle { create_before_destroy = true }
+  # `egress = []` stops AWS creating the default allow-all egress rule, and
+  # the real egress rules are the aws_vpc_security_group_egress_rule resources
+  # below. Without ignore_changes, a later `terraform apply` sees those separate
+  # rules as drift from `egress = []` and revokes every one of them.
+  lifecycle {
+    create_before_destroy = true
+    ignore_changes        = [egress]
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "alb_http" {
@@ -54,7 +63,14 @@ resource "aws_security_group" "ecs" {
 
   tags = { Name = "${local.name}-ecs-sg" }
 
-  lifecycle { create_before_destroy = true }
+  # `egress = []` stops AWS creating the default allow-all egress rule, and
+  # the real egress rules are the aws_vpc_security_group_egress_rule resources
+  # below. Without ignore_changes, a later `terraform apply` sees those separate
+  # rules as drift from `egress = []` and revokes every one of them.
+  lifecycle {
+    create_before_destroy = true
+    ignore_changes        = [egress]
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "ecs_from_alb" {
@@ -132,7 +148,14 @@ resource "aws_security_group" "rds" {
 
   tags = { Name = "${local.name}-rds-sg" }
 
-  lifecycle { create_before_destroy = true }
+  # `egress = []` stops AWS creating the default allow-all egress rule, and
+  # the real egress rules are the aws_vpc_security_group_egress_rule resources
+  # below. Without ignore_changes, a later `terraform apply` sees those separate
+  # rules as drift from `egress = []` and revokes every one of them.
+  lifecycle {
+    create_before_destroy = true
+    ignore_changes        = [egress]
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "rds_from_ecs" {
@@ -154,7 +177,14 @@ resource "aws_security_group" "redis" {
 
   tags = { Name = "${local.name}-redis-sg" }
 
-  lifecycle { create_before_destroy = true }
+  # `egress = []` stops AWS creating the default allow-all egress rule, and
+  # the real egress rules are the aws_vpc_security_group_egress_rule resources
+  # below. Without ignore_changes, a later `terraform apply` sees those separate
+  # rules as drift from `egress = []` and revokes every one of them.
+  lifecycle {
+    create_before_destroy = true
+    ignore_changes        = [egress]
+  }
 }
 
 resource "aws_vpc_security_group_ingress_rule" "redis_from_ecs" {
