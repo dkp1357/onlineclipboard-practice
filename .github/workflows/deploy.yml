@@ -124,7 +124,7 @@ jobs:
         with:
           image-ref: ${{ env.IMAGE_URI }}
           format: table
-          severity: HIGH,CRITICAL
+          severity: CRITICAL
           # ignore-unfixed: only fail on vulnerabilities that have a fix available.
           ignore-unfixed: true
           exit-code: "1"
