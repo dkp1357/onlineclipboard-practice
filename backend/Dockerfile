@@ -19,7 +19,7 @@ RUN mvn -B -q -DskipTests package \
 FROM eclipse-temurin:25-jre
 
 RUN apt-get update \
-    apt-get upgrade -y --no-install-recommends \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 
