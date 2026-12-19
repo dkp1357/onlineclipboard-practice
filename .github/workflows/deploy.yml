@@ -1,0 +1,235 @@
+name: CI/CD
+
+# On every pull request: run the tests and builds only.
+# On every push to main (or a manual "Run workflow" on main): test, then deploy.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Keep these in sync with var.aws_region / var.project_name in terraform/variables.tf.
+  AWS_REGION: ap-south-1
+  PROJECT_NAME: onlineclipboard
+
+jobs:
+  backend-tests:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Run Maven tests (Testcontainers starts Postgres, Redis and MiniStack)
+        working-directory: backend
+        run: ./mvnw -B test
+
+  frontend-build:
+    name: Frontend lint + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Build static site (exported to frontend/out)
+        working-directory: frontend
+        # NEXT_PUBLIC_API_URL is intentionally unset -> empty -> same-origin /api.
+        run: npm run build
+
+      - name: Upload static site for the deploy job
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-out
+          path: frontend/out
+          retention-days: 7
+
+  deploy:
+    name: Build, scan, push and deploy
+    needs: [backend-tests, frontend-build]
+    # Never deploy from pull requests or other branches.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # required to request the GitHub OIDC token for AWS
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure AWS credentials through OIDC (no long-lived keys)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          # Set this GitHub repository variable to the terraform output
+          # `github_actions_deploy_role_arn`.
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Look up the resource names Terraform created
+        run: |
+          # Names follow the Terraform naming scheme; bucket names include the
+          # AWS account id so they are globally unique.
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "ECR_REPOSITORY=${PROJECT_NAME}-backend" >> "$GITHUB_ENV"
+          echo "ECS_CLUSTER=${PROJECT_NAME}-cluster" >> "$GITHUB_ENV"
+          echo "ECS_SERVICE=${PROJECT_NAME}-backend" >> "$GITHUB_ENV"
+          echo "ECS_TASK_FAMILY=${PROJECT_NAME}-backend" >> "$GITHUB_ENV"
+          echo "FRONTEND_BUCKET=${PROJECT_NAME}-frontend-${ACCOUNT_ID}" >> "$GITHUB_ENV"
+
+          # Terraform sets the distribution comment to "<project>-frontend".
+          DISTRIBUTION_ID=$(aws cloudfront list-distributions \
+            --query "DistributionList.Items[?Comment=='${PROJECT_NAME}-frontend'].Id | [0]" \
+            --output text)
+          echo "CLOUDFRONT_DISTRIBUTION_ID=${DISTRIBUTION_ID}" >> "$GITHUB_ENV"
+          echo "Frontend bucket: ${PROJECT_NAME}-frontend-${ACCOUNT_ID}"
+          echo "CloudFront distribution: ${DISTRIBUTION_ID}"
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build backend image tagged with the git SHA
+        env:
+          ECR_REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          # Tag is the full commit SHA, never "latest". ECR tags are immutable.
+          IMAGE_URI="${ECR_REGISTRY}/${ECR_REPOSITORY}:${GITHUB_SHA}"
+          docker build -t "$IMAGE_URI" backend
+          echo "IMAGE_URI=${IMAGE_URI}" >> "$GITHUB_ENV"
+
+      - name: Trivy vulnerability scan (fails before push on HIGH or CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE_URI }}
+          format: table
+          severity: HIGH,CRITICAL
+          # ignore-unfixed: only fail on vulnerabilities that have a fix available.
+          ignore-unfixed: true
+          exit-code: "1"
+          version: v0.76.2
+
+      - name: Push image to ECR
+        run: |
+          # ECR tags are immutable. If this commit was already pushed (for
+          # example a manual re-run of the workflow), reuse the existing image.
+          if aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$GITHUB_SHA" >/dev/null 2>&1; then
+            echo "Image ${IMAGE_URI} already exists in ECR; skipping push."
+          else
+            docker push "$IMAGE_URI"
+          fi
+
+      - name: Register a new ECS task definition revision
+        run: |
+          # Copy the current task definition, replace ONLY the container image,
+          # and remove the read-only fields that the ECS API returns.
+          CURRENT=$(aws ecs describe-task-definition \
+            --task-definition "$ECS_TASK_FAMILY" \
+            --query taskDefinition --output json)
+
+          NEW_DEF=$(echo "$CURRENT" | jq \
+            --arg image "$IMAGE_URI" \
+            '.containerDefinitions[0].image = $image
+             | del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+                   .compatibilities, .registeredAt, .registeredBy, .deregisteredAt)')
+
+          echo "$NEW_DEF" > new-task-definition.json
+
+          NEW_TASK_DEF_ARN=$(aws ecs register-task-definition \
+            --cli-input-json file://new-task-definition.json \
+            --query 'taskDefinition.taskDefinitionArn' --output text)
+
+          echo "NEW_TASK_DEF_ARN=${NEW_TASK_DEF_ARN}" >> "$GITHUB_ENV"
+          echo "Registered ${NEW_TASK_DEF_ARN} with image ${IMAGE_URI}"
+
+      - name: Update the ECS service and wait for the deployment
+        run: |
+          # desired-count 1 starts the app after Terraform created the service
+          # with 0 desired tasks. The deployment circuit breaker rolls back
+          # automatically if the new revision fails its health checks.
+          aws ecs update-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "$ECS_SERVICE" \
+            --task-definition "$NEW_TASK_DEF_ARN" \
+            --desired-count 1 \
+            --query 'service.{taskDefinition:taskDefinition,desiredCount:desiredCount}' \
+            --output json
+
+          echo "Waiting for the new task to become healthy..."
+          for attempt in $(seq 1 40); do
+            INFO=$(aws ecs describe-services \
+              --cluster "$ECS_CLUSTER" \
+              --services "$ECS_SERVICE" \
+              --output json)
+
+            TASK_DEF=$(echo "$INFO" | jq -r '.services[0].taskDefinition')
+            RUNNING=$(echo "$INFO" | jq -r '.services[0].runningCount')
+            DESIRED=$(echo "$INFO" | jq -r '.services[0].desiredCount')
+            ROLLOUT=$(echo "$INFO" | jq -r --arg td "$NEW_TASK_DEF_ARN" \
+              '[.services[0].deployments[] | select(.taskDefinition == $td) | .rolloutState] | first // "GONE"')
+
+            echo "attempt ${attempt}/40: rollout=${ROLLOUT} running=${RUNNING}/${DESIRED} taskDefinition=${TASK_DEF}"
+
+            if [[ "$ROLLOUT" == "FAILED" ]]; then
+              echo "::error::New revision failed health checks. The ECS circuit breaker rolled back to the previous revision."
+              exit 1
+            fi
+
+            # A deployment entry only disappears if it failed and was rolled
+            # back/cleaned up. Wait two polls to avoid eventual-consistency noise.
+            if [[ "$ROLLOUT" == "GONE" && "$attempt" -ge 3 ]]; then
+              echo "::error::New deployment disappeared (rolled back). Current task definition: ${TASK_DEF}"
+              exit 1
+            fi
+
+            if [[ "$TASK_DEF" == "$NEW_TASK_DEF_ARN" && "$ROLLOUT" == "COMPLETED" && "$RUNNING" == "$DESIRED" && "$DESIRED" != "0" ]]; then
+              echo "Deployment completed: ${TASK_DEF} is running ${RUNNING}/${DESIRED} task(s)."
+              exit 0
+            fi
+
+            sleep 15
+          done
+
+          echo "::error::Timed out waiting for the ECS deployment to stabilize."
+          exit 1
+
+      - name: Download the built frontend
+        uses: actions/download-artifact@v8
+        with:
+          name: frontend-out
+          path: frontend-dist
+
+      - name: Upload the frontend to S3
+        run: |
+          aws s3 sync frontend-dist "s3://${FRONTEND_BUCKET}" --delete
+
+      - name: Invalidate the CloudFront cache
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" \
+            --paths "/*" \
+            --query 'Invalidation.{Id:Id,Status:Status}' \
+            --output table

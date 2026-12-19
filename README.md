@@ -66,6 +66,10 @@ This starts:
 - Redis
 - MiniStack
 
+## Deploying to AWS
+
+Terraform and a GitHub Actions pipeline (ECR + ECS on EC2, RDS Postgres, ElastiCache Redis, S3 + CloudFront) live in [`terraform/`](./terraform/README.md). That README is the full runbook: apply, set one GitHub repository variable, push to `main`, and `terraform destroy` when done.
+
 ## Working
 
 https://github.com/user-attachments/assets/b1239942-b196-452a-9dea-f9402d434c01

@@ -27,3 +27,16 @@ $RECYCLE.BIN/
 
 # env
 .env
+
+AGENTS.md
+
+# Terraform
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/*.tfplan
+terraform/*.tfvars
+terraform/*.tfvars.json
+terraform/.terraform.tfstate.lock.info
+terraform/crash.log
+terraform/crash.*.log
